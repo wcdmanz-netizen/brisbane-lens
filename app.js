@@ -149,13 +149,18 @@
   }
   const screenAngle = () => (screen.orientation && screen.orientation.angle) || window.orientation || 0;
   // Compass heading of the direction the back camera points (W3C DeviceOrientation spec method).
+  // Heading the phone is "pointing", robust at any tilt. Uses the rotation matrix from the
+  // W3C DeviceOrientation spec: the horizontal direction of the camera (back of phone) plus the
+  // top edge. Held upright the camera term dominates; held flat (walking, reading the screen)
+  // the top edge does, so the heading never collapses to noise.
   function fromEuler(alpha, beta, gamma) {
     const a = alpha * rad, b = beta * rad, g = gamma * rad;
-    const cA = Math.cos(a), sA = Math.sin(a), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
-    const rA = -cA * sG - sA * sB * cG, rB = -sA * sG + cA * sB * cG;
-    let h = Math.atan(rA / rB);
-    if (rB < 0) h += Math.PI; else if (rA < 0) h += 2 * Math.PI;
-    return (h * deg + screenAngle()) % 360;
+    const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
+    const m12 = -cB * sA, m22 = cA * cB;                     // top edge (device Y) in east/north
+    const m13 = cG * sA * sB + cA * sG, m23 = sA * sG - cA * cG * sB; // screen normal (device Z)
+    const east = -m13 + m12, north = -m23 + m22;             // camera direction + top edge
+    if (Math.abs(east) + Math.abs(north) < 1e-6) return st.heading ?? 0;
+    return ((Math.atan2(east, north) * deg + screenAngle()) % 360 + 360) % 360;
   }
 
   function startGeo() {
@@ -352,9 +357,21 @@
   // advance along the route: snap to the nearest vertex ahead, then aim ~25 m further on
   function guideMove() {
     const g = st.guide, h = here(); if (!g || !h) return;
+    if (st.acc && st.acc > 60 && !save.demo) return; // ignore very rough GPS fixes
     let best = g.idx, bd = Infinity;
     for (let i = g.idx; i < Math.min(g.path.length, g.idx + 40); i++) { const d = dist(h, g.path[i]); if (d < bd) { bd = d; best = i; } }
     g.idx = best;
+    // walked off the planned route (different street)? fetch a fresh route from here
+    if (bd > 40 && !g.arrived && !g.rerouting && Date.now() - (g.lastRoute || g.started) > 20000) {
+      g.rerouting = true; g.lastRoute = Date.now();
+      const target = byId[g.id];
+      fetchRoute(h, target).then((r) => {
+        if (st.guide !== g) return;
+        if (dist(r.path[r.path.length - 1], target) > 15) r.path.push({ lat: target.lat, lng: target.lng });
+        Object.assign(g, { path: r.path, idx: 0, routed: r.routed, rerouting: false });
+        drawRouteOnMap(); toast('🧭 New route from here'); guideMove();
+      }).catch(() => { g.rerouting = false; });
+    }
     let t = best; while (t < g.path.length - 1 && dist(h, g.path[t]) < 25) t++;
     g.next = g.path[t];
     let remain = dist(h, g.path[best]);
