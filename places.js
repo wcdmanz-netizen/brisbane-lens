@@ -254,7 +254,7 @@ window.BRIS = {
 
   missions: [
     {
-      id: 'breakfast', title: 'Breakfast Quest', emoji: '🥐', bonus: 30,
+      id: 'breakfast', title: 'Breakfast Quest', emoji: '🥐', bonus: 30, date: '2026-12-01', closes: '2026-12-01T09:30:00+10:00',
       when: 'Best started 6:15–6:30am (coffee from 5:30, breakfast from 7)',
       intro: 'Sunrise coffee from a 1964 Kombi on the river, a walk-and-talk through South Brisbane, then West End\'s most famous breakfast. About 3 km on foot: 16 minutes to the Kombi, 22 minutes on to breakfast. Leave by 6:15 to arrive just after Morning After opens at 7. Around $35 each.',
       steps: [
@@ -270,7 +270,7 @@ window.BRIS = {
       ]
     },
     {
-      id: 'conference', title: 'Conference Quest', emoji: '🎓', bonus: 40, date: '2026-12-01',
+      id: 'conference', title: 'Conference Quest', emoji: '🎓', bonus: 40, date: '2026-12-01', closes: '2026-12-01T17:00:00+10:00',
       when: 'Today, Tue 1 Dec: keynote 9:15, then 11:25 and 1:50pm',
       intro: 'Three hand-picked sessions for an LMS lead and a programme manager: the leadership keynote, a learning-analytics talk that maps straight onto Learner Insights, and a position paper that rhymes with your own. Each step has a challenge so you leave with something to take back to Aoroa.',
       steps: [

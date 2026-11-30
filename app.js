@@ -417,10 +417,16 @@
   save.m ||= {};
   const mstate = (id) => (save.m[id] ||= { step: 0, steps: 0, done: false, active: false, walked: 0 });
   const activeMission = () => MISSIONS.find((m) => save.m[m.id]?.active && !save.m[m.id]?.done);
+  const missionOpen = (m) => !m.closes || Date.now() < Date.parse(m.closes);
+  const closesLabel = (m) => m.closes ? new Date(m.closes).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   function renderMissions() {
     $('#missions').innerHTML = MISSIONS.map((m) => {
       const s = save.m[m.id]; const pct = s ? (s.done ? 100 : Math.round((s.step / m.steps.length) * 100)) : 0;
-      return `<button class="mission" data-mid="${m.id}"><h4>${m.emoji} ${m.title}${s?.done ? ' ✓' : ''}</h4><p>${s?.done ? 'Complete! Tap to see it again.' : s?.active ? `Step ${s.step + 1} of ${m.steps.length}: ${m.steps[s.step].title}` : m.when}</p><div class="prog"><span style="width:${pct}%"></span></div></button>`;
+      const expired = !missionOpen(m) && !s?.active;
+      const finishers = missionFinishers(m.id).length;
+      const sub = s?.done ? 'Complete! Tap to see it again.' : s?.active ? `Step ${s.step + 1} of ${m.steps.length}: ${m.steps[s.step].title}`
+        : expired ? `${finishers ? `${finishers} completed it` : 'Nobody finished this one'} · tap for the recap` : `${m.when}${m.closes ? ` · closes ${closesLabel(m)}` : ''}`;
+      return `<button class="mission${expired && !s?.done ? ' expired' : ''}" data-mid="${m.id}"><h4>${m.emoji} ${m.title}${s?.done ? ' ✓' : ''}${expired ? '<span class="badge">⏰ Expired</span>' : ''}</h4><p>${sub}</p><div class="prog"><span style="width:${pct}%"></span></div></button>`;
     }).join('');
     $$('#missions .mission').forEach((b) => b.addEventListener('click', () => openMission(b.dataset.mid)));
     updateMissionBar();
@@ -428,7 +434,7 @@
   function updateMissionBar() {
     const m = activeMission(), bar = $('#missionBar');
     if (!m) {
-      const open = MISSIONS.filter((x) => !save.m[x.id]?.done && !save.m[x.id]?.active);
+      const open = MISSIONS.filter((x) => !save.m[x.id]?.done && !save.m[x.id]?.active && missionOpen(x));
       const fresh = open.find((x) => x.date === today()) || open.find((x) => !x.date);
       bar.hidden = !fresh; bar.dataset.fresh = fresh ? fresh.id : '';
       if (fresh) bar.innerHTML = `${fresh.emoji} New mission: ${fresh.title}<small>Tap to see the quest</small>`;
@@ -449,14 +455,21 @@
       return `<li class="${cls}"><span class="n">${cls === 'done' ? '✓' : i + 1}</span><span><b>${st_.title}</b><small>${where}</small></span></li>`;
     }).join('')}</ol>`;
     if (s.done) {
-      openSheet(`<h2>${m.emoji} ${m.title}: complete!</h2><p>Finished ${new Date(s.finishedAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}. +${m.bonus} bonus points, and the ${m.emoji} badge on the crew board.</p>${stepsHTML}
-        <div class="actions"><button class="btn" id="mRedo">Play again</button></div>`);
-      $('#mRedo').addEventListener('click', () => { save.m[id] = { step: 0, steps: 0, done: false, active: true, walked: 0 }; persist(); openMission(id); });
+      openSheet(`<h2>${m.emoji} ${m.title}: complete!</h2><p>Finished ${new Date(s.finishedAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}. +${m.bonus} bonus points, and the ${m.emoji} badge on the crew board.</p>${recapHTML(m)}${stepsHTML}
+        ${missionOpen(m) ? '<div class="actions"><button class="btn" id="mRedo">Play again</button></div>' : ''}`);
+      wireRecap(m);
+      $('#mRedo')?.addEventListener('click', () => { save.m[id] = { step: 0, steps: 0, done: false, active: true, walked: 0 }; persist(); openMission(id); });
+      return;
+    }
+    if (!s.active && !missionOpen(m)) {
+      openSheet(`<h2>${m.emoji} ${m.title} <span style="font-size:15px;color:var(--poin)">⏰ Expired</span></h2>
+        <p>This quest closed ${closesLabel(m)}. Here's how the crew went.</p>${recapHTML(m)}${stepsHTML}`);
+      wireRecap(m);
       return;
     }
     if (!s.active) {
       openSheet(`<h2>${m.emoji} ${m.title}</h2><p class="tag">${m.when}</p><p>${m.intro}</p>${stepsHTML}
-        <p class="fine">Each of you plays on your own phone; finish it to earn the ${m.emoji} badge on the crew board.</p>
+        <p class="fine">Each of you plays on your own phone; finish it to earn the ${m.emoji} badge on the crew board.${m.closes ? ` Closes ${closesLabel(m)}.` : ''}</p>
         <div class="actions"><button class="btn go" id="mStart">Start the quest</button></div>`);
       $('#mStart').addEventListener('click', () => { s.active = true; s.step = 0; s.walked = 0; s.startedAt = Date.now(); persist(); renderMissions(); openMission(id); });
       return;
@@ -469,7 +482,7 @@
       <div class="box"><p style="margin:0">${step.task}</p>
         ${step.type === 'walk' ? `<div class="walkbar"><span style="width:${Math.min(100, (s.walked / step.metres) * 100)}%"></span></div><small>${Math.round(s.walked)} of ${step.metres} m walked</small>` : ''}
         ${target && step.type === 'place' && d != null ? `<p class="fine" style="margin:8px 0 0">${fmtDist(d)} away · unlocks within ${step.radius} m</p>` : ''}</div>
-      <div class="box challenge"><h3>🎯 Challenge</h3><p style="margin:0">${step.challenge}</p><div class="actions"><button class="btn photo" data-photo="${m.title}: ${step.title}">📸 Post the proof</button></div></div>
+      <div class="box challenge"><h3>🎯 Challenge</h3><p style="margin:0">${step.challenge}</p><div class="actions"><button class="btn photo" data-photo="${m.title}: ${step.title}" data-mq="${m.id}">📸 Post the proof</button></div></div>
       <div class="actions">
         ${target && !(step.type === 'session' && distTo(target) != null && distTo(target) < 300) ? `<button class="btn go" id="mGuide">🧭 Guide me${step.type !== 'place' ? ` to ${target.short}` : ''}</button>` : ''}
         ${target && step.type !== 'session' ? `<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=walking">Google Maps</a>` : ''}
@@ -596,6 +609,40 @@
     Object.keys(TIPS).forEach((k) => localStorage.removeItem(`${STORE}:tip:${k}`));
     show('ar'); toast('Tips will show again as you go');
   });
+
+  // ---- quest recap: who finished it + photos from its challenges ----
+  function missionFinishers(id) {
+    const names = new Set();
+    if (save.m?.[id]?.done && save.who) names.add(save.who);
+    for (const m of [...Object.values(save.live || {})]) if ((m.q || []).includes(id)) names.add(m.n);
+    return [...names];
+  }
+  function missionPhotos(m) {
+    return Object.entries(st.photoMeta || {}).filter(([, v]) => v.mq === m.id || v.x.startsWith(`${m.title}:`)).sort(([, a], [, b]) => a.t - b.t);
+  }
+  function recapHTML(m) {
+    const who = missionFinishers(m.id), pics = missionPhotos(m);
+    return `<h3 class="sub" style="margin-top:6px">${m.emoji} Completed by</h3>
+      <div class="recap-names">${who.length ? who.map((n) => `<span>${esc(n)}</span>`).join('') : '<p class="fine" style="margin:0">No one in your crew finished it.</p>'}</div>
+      <h3 class="sub">📸 From the challenges</h3>
+      <div class="photos" id="recapPhotos">${pics.length ? pics.map(([k, v]) => `<button data-ph="${k}" style="${st.photoData[k] ? `background-image:url('${st.photoData[k]}')` : ''}"><span>${esc(v.n)}</span></button>`).join('')
+        : `<p class="fine" style="grid-column:1/-1">${crewOn() ? 'No photos were posted for this one.' : 'Join a crew to see their photos.'}</p>`}</div>`;
+  }
+  async function wireRecap(m) {
+    const bind = () => $$('#recapPhotos [data-ph]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.ph, v = st.photoMeta[k];
+      openSheet(`<h2>📸 ${esc(v.x)}</h2>${st.photoData[k] ? `<img class="photo-big" src="${st.photoData[k]}" alt="${esc(v.x)}">` : '<p>Loading…</p>'}<p class="fine">${esc(v.n)} · ${ago(v.t)}</p>
+        <div class="actions"><button class="btn" id="backRecap">← Back to ${esc(m.title)}</button></div>`);
+      $('#backRecap').addEventListener('click', () => openMission(m.id));
+    }));
+    bind();
+    if (!crewOn()) return;
+    // refresh photo list + load any missing images, then redraw the recap grid in place
+    await pollPhotos();
+    const grid = $('#recapPhotos'); if (!grid) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = recapHTML(m);
+    grid.replaceWith(tmp.querySelector('#recapPhotos')); bind();
+  }
 
   // ---------- views ----------
   $$('#tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.v)));
@@ -981,11 +1028,11 @@
 
   // ---- 5. photos ----
   st.photoMeta = {}; st.photoData = {};
-  let photoCtx = '';
+  let photoCtx = '', photoMq = '';
   function wirePhotoButtons() {
     $$('#sheet [data-photo]').forEach((b) => b.addEventListener('click', () => {
       if (!crewOn()) { toast('Start or join a crew first (Passport → Invite someone)'); return; }
-      photoCtx = b.dataset.photo; $('#photoIn').value = ''; $('#photoIn').click();
+      photoCtx = b.dataset.photo; photoMq = b.dataset.mq || ''; $('#photoIn').value = ''; $('#photoIn').click();
     }));
   }
   async function compress(file) {
@@ -1008,7 +1055,7 @@
     try {
       const data = await compress(f); if (!data) throw 0;
       const ctx = photoCtx.slice(0, 120);
-      const { name } = await db('POST', 'ph', { n: save.who, d: save.dev, x: ctx, t: Date.now() });
+      const { name } = await db('POST', 'ph', { n: save.who, d: save.dev, x: ctx, t: Date.now(), ...(photoMq ? { mq: photoMq } : {}) });
       await db('PUT', `pd/${name}`, data);
       st.photoData[name] = data;
       save.photos = (save.photos || 0) + 1; persist();
@@ -1021,7 +1068,7 @@
     if (!crewOn()) { renderPhotos(); return; }
     try {
       const meta = (await db('GET', 'ph')) || {};
-      st.photoMeta = Object.fromEntries(Object.entries(meta).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, { n: clean(v.n), x: String(v.x || '').slice(0, 120), t: +v.t || 0 }]));
+      st.photoMeta = Object.fromEntries(Object.entries(meta).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, { n: clean(v.n), x: String(v.x || '').slice(0, 120), t: +v.t || 0, mq: String(v.mq || '').slice(0, 30) }]));
       renderPhotos();
       for (const k of Object.keys(st.photoMeta)) if (!st.photoData[k]) {
         try { const d = await db('GET', `pd/${k}`); if (typeof d === 'string' && d.startsWith('data:image/jpeg;base64,')) { st.photoData[k] = d; renderPhotos(); } } catch {}
