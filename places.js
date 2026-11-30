@@ -211,6 +211,16 @@ window.BRIS = {
       link: 'https://www.google.com/maps/search/Morning+After+57+Vulture+St+West+End'
     },
     {
+      id: 'venue', name: 'ASCILITE 2026 at Rydges South Bank', short: 'ASCILITE', emoji: '🎓',
+      lat: -27.4782, lng: 153.0186, cost: 2, area: 'South Bank', mins: 480,
+      tag: 'The conference: Grey St & Glenelg St',
+      blurb: `Rydges South Bank at 9 Glenelg St, opposite the Convention Centre. The keynotes run in the full-conference room and the paper sessions run in Rooms 1–6. Morning tea, lunch and the exhibitors are on the Podium and Level 12.`,
+      tips: ['Programme in the ASCILITE app', 'Gala dinner tonight 7pm'],
+      lookFor: 'Find the SketchNotes Landscape in Room 6. Is any of yesterday\'s talk in it?',
+      quiz: { q: 'Which ASCILITE day is Tuesday 1 December?', a: ['Pre-conference day', 'Conference Day 2', 'Conference Day 3'], c: 1 },
+      link: 'https://wcdmanz-netizen.github.io/conference-app/'
+    },
+    {
       id: 'roma-st', name: 'Roma Street Parkland', short: 'Roma St Park', emoji: '🌴',
       lat: -27.4628, lng: 153.0187, cost: 0, area: 'CBD', mins: 45,
       tag: 'Subtropical garden in the city',
@@ -257,6 +267,28 @@ window.BRIS = {
         { type: 'place', place: 'morning-after', radius: 220, title: 'Breakfast!',
           task: 'Corner of Vulture and Cambridge Streets. Get a table, and someone has to order the breakfast carbonara.',
           challenge: 'Find the slogan stamped on the green takeaway cups, and say it to each other in your best movie-trailer voice.' }
+      ]
+    },
+    {
+      id: 'conference', title: 'Conference Quest', emoji: '🎓', bonus: 40, date: '2026-12-01',
+      when: 'Today, Tue 1 Dec: keynote 9:15, then 11:25 and 1:50pm',
+      intro: 'Three hand-picked sessions for an LMS lead and a programme manager: the leadership keynote, a learning-analytics talk that maps straight onto Learner Insights, and a position paper that rhymes with your own. Each step has a challenge so you leave with something to take back to Aoroa.',
+      steps: [
+        { type: 'place', place: 'venue', radius: 250, title: 'Get to the conference',
+          task: 'Head to Rydges South Bank. The keynote started at 9:15, so slip in quietly.',
+          challenge: 'Find each other a seat on the aisle (quick escape for coffee).' },
+        { type: 'session', at: '09:15', until: '10:15', room: 'Full conference (plenary)', title: 'Keynote: Leading Beyond Digital',
+          speaker: 'Dr Maren Deepwell',
+          task: 'Human-centred leadership for the next era of higher education. Alice: steering-committee material. David: LMS-team material.',
+          challenge: 'Each write down one line you\'d steal for the DLE programme. Swap at morning tea (10:15, Podium & Level 12).' },
+        { type: 'session', at: '11:25', until: '11:45', room: 'Room 3', title: 'Beyond counting clicks',
+          speaker: 'Levi Arinze Ugwu, Dr Kranthi Addanki & Dr Euijoon Ahn (James Cook University)',
+          task: 'The Resource Diversity Index: predicting at-risk students from how broadly they use the VLE, not just how many clicks. A direct line to Learner Insights.',
+          challenge: 'One of you asks: what data did they need, and could Brightspace logs give us the same? Then grab lunch at 12:50; the Learning Design SIG is in Room 5.' },
+        { type: 'session', at: '13:50', until: '14:10', room: 'Room 5', title: 'Rebalancing the algorithm',
+          speaker: 'Larry McNutt (TU Dublin, retired)',
+          task: 'Educational technologists as ecosystem custodians: Universal Design and human judgement in an algorithmic age. It rhymes with your own "Rebalancing digital learning" paper.',
+          challenge: 'Introduce yourselves afterwards and swap papers. Bonus if you get a photo with him for the crew wall.' }
       ]
     }
   ],

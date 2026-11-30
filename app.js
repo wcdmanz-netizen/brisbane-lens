@@ -428,7 +428,8 @@
   function updateMissionBar() {
     const m = activeMission(), bar = $('#missionBar');
     if (!m) {
-      const fresh = MISSIONS.find((x) => !save.m[x.id]?.done && !save.m[x.id]?.active);
+      const open = MISSIONS.filter((x) => !save.m[x.id]?.done && !save.m[x.id]?.active);
+      const fresh = open.find((x) => x.date === today()) || open.find((x) => !x.date);
       bar.hidden = !fresh; bar.dataset.fresh = fresh ? fresh.id : '';
       if (fresh) bar.innerHTML = `${fresh.emoji} New mission: ${fresh.title}<small>Tap to see the quest</small>`;
       return;
@@ -444,7 +445,7 @@
     const m = missionById[id], s = mstate(id);
     const stepsHTML = `<ol class="steps">${m.steps.map((st_, i) => {
       const cls = s.done || i < s.step ? 'done' : (s.active && i === s.step ? 'now' : '');
-      const where = st_.type === 'place' ? `${byId[st_.place].emoji} ${byId[st_.place].name}` : `🚶 walk ${st_.metres} m`;
+      const where = st_.type === 'place' ? `${byId[st_.place].emoji} ${byId[st_.place].name}` : st_.type === 'session' ? `🕘 ${fmt12(st_.at)}–${fmt12(st_.until)} · ${st_.room}` : `🚶 walk ${st_.metres} m`;
       return `<li class="${cls}"><span class="n">${cls === 'done' ? '✓' : i + 1}</span><span><b>${st_.title}</b><small>${where}</small></span></li>`;
     }).join('')}</ol>`;
     if (s.done) {
@@ -461,18 +462,19 @@
       return;
     }
     const step = m.steps[s.step];
-    const target = step.type === 'place' ? byId[step.place] : m.steps.slice(s.step + 1).map((x) => x.place && byId[x.place]).find(Boolean);
+    const target = step.type === 'place' ? byId[step.place] : step.type === 'session' ? byId.venue : m.steps.slice(s.step + 1).map((x) => x.place && byId[x.place]).find(Boolean);
     const d = target ? distTo(target) : null;
     openSheet(`<h2>${m.emoji} Step ${s.step + 1} of ${m.steps.length}: ${step.title}</h2>${stepsHTML}
+      ${step.type === 'session' ? `<div class="box" style="border-left:4px solid var(--jac)"><b>🕘 ${fmt12(step.at)}–${fmt12(step.until)} · ${step.room}</b><br><small>${step.speaker || ''}</small><p style="margin:6px 0 0;font-weight:700;color:var(--jac)">${sessionStatus(step)}</p></div>` : ''}
       <div class="box"><p style="margin:0">${step.task}</p>
         ${step.type === 'walk' ? `<div class="walkbar"><span style="width:${Math.min(100, (s.walked / step.metres) * 100)}%"></span></div><small>${Math.round(s.walked)} of ${step.metres} m walked</small>` : ''}
         ${target && step.type === 'place' && d != null ? `<p class="fine" style="margin:8px 0 0">${fmtDist(d)} away · unlocks within ${step.radius} m</p>` : ''}</div>
       <div class="box challenge"><h3>🎯 Challenge</h3><p style="margin:0">${step.challenge}</p><div class="actions"><button class="btn photo" data-photo="${m.title}: ${step.title}">📸 Post the proof</button></div></div>
       <div class="actions">
-        ${target ? `<button class="btn go" id="mGuide">🧭 Guide me${step.type === 'walk' ? ` toward ${target.short}` : ''}</button>` : ''}
-        ${target ? `<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=walking">Google Maps</a>` : ''}
+        ${target && !(step.type === 'session' && distTo(target) != null && distTo(target) < 300) ? `<button class="btn go" id="mGuide">🧭 Guide me${step.type !== 'place' ? ` to ${target.short}` : ''}</button>` : ''}
+        ${target && step.type !== 'session' ? `<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=walking">Google Maps</a>` : ''}
       </div>
-      <div class="actions"><button class="btn stampit" id="mDone">${step.type === 'place' ? 'We\'re here ✓' : 'Done ✓'}</button></div>
+      <div class="actions"><button class="btn stampit" id="mDone">${step.type === 'place' ? 'We\'re here ✓' : step.type === 'session' ? 'We\'re in the room ✓' : 'Done ✓'}</button></div>
       <p class="fine"><button class="linkish" id="mQuit">Stop this quest</button></p>`);
     $('#mGuide')?.addEventListener('click', () => { closeSheet(); startGuide(target.id); });
     $('#mDone').addEventListener('click', () => completeStep(id));
@@ -480,6 +482,28 @@
     if (!tipSeen('here')) setTimeout(() => coach([TIPS.here], 'here'), 450);
     $('#mQuit').addEventListener('click', () => { s.active = false; persist(); closeSheet(); renderMissions(); toast('Quest paused. Pick it up from Places'); });
   }
+  // ---- conference session helpers (Brisbane time) ----
+  const fmt12 = (hm) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${h < 12 ? 'am' : 'pm'}`; };
+  const nowMins = () => { const t = new Date().toLocaleTimeString('en-GB', { timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit', hour12: false }); const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const toMins = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+  function sessionStatus(step) {
+    const n = nowMins(), a = toMins(step.at), u = toMins(step.until);
+    if (n < a) { const d = a - n; return d >= 60 ? `Starts in ${Math.floor(d / 60)} h ${d % 60} min` : `Starts in ${d} min`; }
+    if (n < u) return `🔴 On now: ${u - n} min left`;
+    return 'Finished. Still tick it off if you caught it.';
+  }
+  // nudge 10 minutes before the current session
+  setInterval(() => {
+    const m = activeMission(); if (!m) return;
+    const s = save.m[m.id], step = m.steps[s.step];
+    if (step.type !== 'session' || (m.date && m.date !== today())) return;
+    const d = toMins(step.at) - nowMins();
+    if (d <= 10 && d >= 0 && s.nudged !== s.step) {
+      s.nudged = s.step; persist();
+      popFeed({ e: m.emoji, n: step.room, x: `· "${step.title}" starts in ${d} min`, t: Date.now() });
+    }
+  }, 30000);
+
   function completeStep(id) {
     const m = missionById[id], s = mstate(id), step = m.steps[s.step];
     if (step.type === 'place' && !rec(step.place).stamp) { rec(step.place).stamp = new Date().toISOString(); rec(step.place).by = save.who; }
