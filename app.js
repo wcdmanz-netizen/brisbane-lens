@@ -164,9 +164,29 @@
       st.pos = { lat: p.coords.latitude, lng: p.coords.longitude }; st.acc = p.coords.accuracy;
       onMove();
     }, (err) => {
-      setStatus(err.code === 1 ? 'Location blocked — allow it in settings, or use Demo mode' : 'Still looking for GPS…');
+      if (err.code === 1) {
+        setStatus('📍 Location is off. Tap here to fix');
+        $('#status').classList.add('fix');
+        if (!st.geoHelpShown) { st.geoHelpShown = true; setTimeout(locationHelp, 600); }
+      } else setStatus('Still looking for GPS…');
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   }
+  function locationHelp() {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const app = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const steps = ios ? `<ol>
+        <li>Open <b>Settings → Privacy &amp; Security → Location Services</b>. Make sure it's on, then scroll down to <b>Safari Websites</b> and choose <b>While Using the App</b> (with <b>Precise Location</b> on).</li>
+        <li>${app ? 'Then <b>Settings → Apps → Safari → Location</b> → <b>Ask</b> or <b>Allow</b>.' : 'Back here in Safari, tap <b>aA</b> in the address bar → <b>Website Settings</b> → <b>Location</b> → <b>Allow</b>.'}</li>
+        <li>${app ? 'Swipe this app closed and reopen it.' : 'Reload this page.'}</li></ol>
+        <p class="fine">Still stuck? Delete the home-screen icon and add it again from the invite link; that resets the question.</p>`
+      : `<ol><li>Tap the <b>lock / settings icon</b> next to the web address (or long-press the app icon → <b>App info</b> → <b>Permissions</b>).</li>
+        <li>Set <b>Location</b> to <b>Allow</b>.</li><li>Check your phone's Location is switched on, then tap Try again.</li></ol>`;
+    openSheet(`<h2>📍 Turn on location</h2><p>Brisbane Lens needs your location to show what's around you, guide you and give stamps. It stays on your phone unless you choose to share it with the crew.</p>${steps}
+      <div class="actions"><button class="btn go" id="geoRetry">Try again</button><button class="btn" id="geoDemo">Use Demo mode instead</button></div>`);
+    $('#geoRetry').addEventListener('click', () => { closeSheet(); $('#status').classList.remove('fix'); setStatus('Finding you…'); startGeo(); });
+    $('#geoDemo').addEventListener('click', () => { save.demo = true; persist(); closeSheet(); onMove(); toast('Demo: you\'re standing at Capitol Apartments'); });
+  }
+  $('#status').addEventListener('click', () => { if ($('#status').classList.contains('fix')) locationHelp(); });
 
   function onMove() {
     const h = here(); if (!h) return;

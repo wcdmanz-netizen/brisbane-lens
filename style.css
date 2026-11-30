@@ -279,3 +279,6 @@ a { color: var(--jac); }
 
 body.guiding .toast { bottom: calc(var(--tabs-h) + 96px); }
 #ar.guiding .hunt-chip { display: none; }
+
+.status.fix { pointer-events: auto; background: var(--poin); cursor: pointer; }
+.sheet ol li { margin: 6px 0; }
