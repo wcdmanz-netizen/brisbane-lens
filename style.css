@@ -11,9 +11,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 a { color: var(--jac); }
 
 /* Welcome */
-.welcome { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px;
+.welcome { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 24px);
   background: radial-gradient(120% 80% at 80% 0%, #e8452c55, transparent 60%), radial-gradient(120% 80% at 0% 100%, #7b5cd6aa, transparent 60%), var(--ink); color: #fff; }
-.welcome-inner { max-width: 420px; text-align: center; }
+.welcome-inner { max-width: 420px; width: 100%; text-align: center; margin: auto; } /* centred when short, scrolls when tall */
 .logo { font-size: 64px; line-height: 1; color: var(--gold); animation: spin 8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .welcome h1 { font-size: 40px; margin: 8px 0 4px; letter-spacing: -.02em; }

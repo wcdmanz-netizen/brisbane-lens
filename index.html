@@ -132,5 +132,9 @@
   <script src="config.js"></script>
   <script src="places.js"></script>
   <script src="app.js"></script>
+  <script>
+    // if the app script fails to start, at least say so instead of showing a dead screen
+    window.addEventListener('error', function (e) { if (!window.__lens) { var w = document.getElementById('welcome'); if (w && !document.getElementById('bootErr')) { var p = document.createElement('p'); p.id = 'bootErr'; p.className = 'fine'; p.style.color = '#f2b134'; p.textContent = 'Something went wrong loading the app. Close this tab and open the link again. (' + (e.message || 'error') + ')'; w.querySelector('.welcome-inner').appendChild(p); } } });
+  </script>
 </body>
 </html>
