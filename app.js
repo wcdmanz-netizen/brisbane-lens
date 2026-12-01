@@ -3,22 +3,33 @@
 (() => {
   'use strict';
   const D = window.BRIS;
+  const STORE = 'brisLens:v1';
+  function load() { try { return JSON.parse(localStorage.getItem(STORE)) || { who: '', s: {}, demo: false }; } catch { return { who: '', s: {}, demo: false }; } }
+  let save = load();
+  // ---- pick-a-path: conference extras only for people here for it, and only while it's on ----
+  const CONF = D.conference || null;
+  const confLive = () => !!CONF && Date.now() < Date.parse(CONF.ends);
+  const PATH = save.path === 'conf' && confLive() ? 'conf' : 'visit';
+  if (PATH === 'visit') {
+    D.places = D.places.filter((p) => !p.conf);
+    D.missions = (D.missions || []).filter((m) => !m.conf).map((m) => ({
+      ...m, closes: undefined, date: undefined, when: m.whenVisit || m.when, intro: m.introVisit || m.intro,
+      steps: m.steps.map((x) => ({ ...x, task: x.taskVisit || x.task, challenge: x.challengeVisit || x.challenge }))
+    }));
+  }
   const P = D.places;
   const byId = Object.fromEntries(P.map((p) => [p.id, p]));
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const STORE = 'brisLens:v1';
   const NEAR_M = 150;
   const HFOV = 52, VFOV = 70; // approximate rear-camera field of view, portrait
 
   // ---------- state ----------
-  let save = load();
   const st = {
     pos: null, acc: null, heading: null, pitch: 90, range: 1500, view: 'ar',
     camStream: null, wantCam: true, map: null, mapMarkers: {}, meMarker: null,
     costFilter: 'all', manualHeading: 0, nearToasted: new Set(), hasOrientation: false
   };
-  function load() { try { return JSON.parse(localStorage.getItem(STORE)) || { who: '', s: {}, demo: false }; } catch { return { who: '', s: {}, demo: false }; } }
   function persist() { try { localStorage.setItem(STORE, JSON.stringify(save)); } catch {} if (typeof scheduleSync === 'function') scheduleSync(); }
   const rec = (id) => (save.s[id] ||= {});
   const points = () => Object.values(save.s).reduce((n, r) => n + (r.stamp ? 10 : 0) + (r.quiz ? 5 : 0) + (r.look ? 5 : 0), 0)
@@ -107,13 +118,13 @@
     persist();
     pointer(false);
     $('#welcome').hidden = true; $('#tabs').hidden = false;
-    st.wantCam = withAR;
+    st.wantCam = withAR && !save.saver;
     await askOrientation();
     startGeo();
     renderList(); renderPassport(); renderMissions();
     show(st.openPassport ? 'passport' : withAR ? 'ar' : 'map');
     st.syncNow && st.syncNow();
-    requestAnimationFrame(loop);
+    st.begun = true; kick(); checkBattery();
   }
 
   // ---------- sensors ----------
@@ -163,9 +174,21 @@
     return ((Math.atan2(east, north) * deg + screenAngle()) % 360 + 360) % 360;
   }
 
-  function startGeo() {
+  // GPS is the biggest battery cost after the camera: precise only when the Lens, the guide,
+  // a quest or location sharing needs it; otherwise a relaxed, cached fix.
+  let geoWatch = null, geoHigh = null;
+  function wantHighGPS() {
+    if (st.guide) return true;
+    if (save.saver) return false;
+    return st.view === 'ar' || !!(typeof activeMission === 'function' && activeMission()) || !!(typeof sharing === 'function' && sharing());
+  }
+  function stopGeo() { if (geoWatch !== null) { navigator.geolocation.clearWatch(geoWatch); geoWatch = null; geoHigh = null; } }
+  function startGeo(force) {
     if (!('geolocation' in navigator)) { setStatus('No GPS on this device — try Demo mode in Passport'); return; }
-    navigator.geolocation.watchPosition((p) => {
+    const high = wantHighGPS();
+    if (!force && geoWatch !== null && high === geoHigh) return;
+    stopGeo(); geoHigh = high;
+    geoWatch = navigator.geolocation.watchPosition((p) => {
       st.pos = { lat: p.coords.latitude, lng: p.coords.longitude }; st.acc = p.coords.accuracy;
       onMove();
     }, (err) => {
@@ -174,7 +197,7 @@
         $('#status').classList.add('fix');
         if (!st.geoHelpShown) { st.geoHelpShown = true; setTimeout(locationHelp, 600); }
       } else setStatus('Still looking for GPS…');
-    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    }, high ? { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 } : { enableHighAccuracy: false, maximumAge: 60000, timeout: 30000 });
   }
   function locationHelp() {
     const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -188,8 +211,8 @@
         <li>Set <b>Location</b> to <b>Allow</b>.</li><li>Check your phone's Location is switched on, then tap Try again.</li></ol>`;
     openSheet(`<h2>📍 Turn on location</h2><p>Brisbane Lens needs your location to show what's around you, guide you and give stamps. It stays on your phone unless you choose to share it with the crew.</p>${steps}
       <div class="actions"><button class="btn go" id="geoRetry">Try again</button><button class="btn" id="geoDemo">Use Demo mode instead</button></div>`);
-    $('#geoRetry').addEventListener('click', () => { closeSheet(); $('#status').classList.remove('fix'); setStatus('Finding you…'); startGeo(); });
-    $('#geoDemo').addEventListener('click', () => { save.demo = true; persist(); closeSheet(); onMove(); toast('Demo: you\'re standing at Capitol Apartments'); });
+    $('#geoRetry').addEventListener('click', () => { closeSheet(); $('#status').classList.remove('fix'); setStatus('Finding you…'); startGeo(true); });
+    $('#geoDemo').addEventListener('click', () => { save.demo = true; persist(); closeSheet(); onMove(); toast('Demo: you\'re standing in South Brisbane'); });
   }
   $('#status').addEventListener('click', () => { if ($('#status').classList.contains('fix')) locationHelp(); });
 
@@ -223,16 +246,53 @@
   }
 
   // ---------- camera ----------
+  // A small, slow stream is plenty behind labels and costs a fraction of the battery of full HD.
+  const CAM_TRIES = [
+    { video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 20 } }, audio: false },
+    { video: { facingMode: 'environment' }, audio: false },
+    { video: true, audio: false }
+  ];
+  let camStarting = false;
   async function startCam() {
-    if (!st.wantCam || st.camStream) return;
+    if (!st.wantCam || st.camStream || camStarting || st.camPaused || (st.guide && !st.guideCam)) return;
     if (!navigator.mediaDevices?.getUserMedia) { toast('No camera access here — showing the virtual sky'); return; }
-    try {
-      st.camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-      const v = $('#cam'); v.srcObject = st.camStream; await v.play().catch(() => {});
-    } catch { toast('Camera unavailable — showing the virtual sky'); st.wantCam = false; }
+    camStarting = true; let err = null;
+    for (const c of CAM_TRIES) {
+      try { st.camStream = await navigator.mediaDevices.getUserMedia(c); break; }
+      catch (e) { err = e; if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) break; }
+    }
+    camStarting = false;
+    if (!st.camStream) { st.wantCam = false; cameraHelp(err); return; }
+    if (st.view !== 'ar' || document.hidden) { stopCam(); return; }
+    const v = $('#cam'); v.srcObject = st.camStream; await v.play().catch(() => {});
+    st.lastTouch = Date.now();
   }
   function stopCam() { if (st.camStream) { st.camStream.getTracks().forEach((t) => t.stop()); st.camStream = null; $('#cam').srcObject = null; } }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stopCam(); else if (st.view === 'ar') startCam(); });
+  function cameraHelp(e) {
+    const name = e && e.name;
+    const android = /Android/i.test(navigator.userAgent);
+    const msg = name === 'NotAllowedError' || name === 'SecurityError'
+      ? (android ? 'Camera is blocked for this app. Tap the 🔒 / ⓘ next to the address (or long-press the app icon → App info → Permissions) and allow Camera, then reopen.' : 'Camera is blocked. Settings → Apps → Safari → Camera → Allow, then reopen.')
+      : name === 'NotReadableError' || name === 'AbortError' ? 'The camera is busy in another app. Close other camera apps and try again.'
+      : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'Couldn\'t find a rear camera on this device.'
+      : 'Couldn\'t start the camera.';
+    openSheet(`<h2>📷 Camera not available</h2><p>${msg}</p><p class="fine">The Lens still works without it: labels float over a plain background, steered by the compass.</p>
+      <div class="actions"><button class="btn go" id="camRetry">Try again</button><button class="btn" id="camSkip">Carry on without it</button></div>`);
+    $('#camRetry').addEventListener('click', () => { closeSheet(); st.wantCam = true; startCam(); });
+    $('#camSkip').addEventListener('click', closeSheet);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { stopCam(); stopGeo(); }
+    else if (st.begun) { startGeo(); if (st.view === 'ar') startCam(); kick(); }
+  });
+  // camera naps after 2 minutes without a touch on the Lens; tap to wake
+  st.lastTouch = Date.now();
+  window.addEventListener('pointerdown', () => { st.lastTouch = Date.now(); if (st.camPaused) { st.camPaused = false; $('#camNap').hidden = true; if (st.view === 'ar') startCam(); } }, true);
+  setInterval(() => {
+    if (st.camStream && st.view === 'ar' && Date.now() - st.lastTouch > 120000) {
+      stopCam(); st.camPaused = true; $('#camNap').hidden = false;
+    }
+  }, 15000);
 
   // ---------- AR render ----------
   const pinsEl = $('#pins');
@@ -261,8 +321,17 @@
     toast(st.range >= 12000 ? 'Showing everything' : `Showing places within ${fmtDist(st.range)}`);
   }));
 
-  function loop() {
-    if (st.view === 'ar') drawAR();
+  let rafOn = false, lastDraw = 0, lastFull = 0, lastKey = '';
+  function kick() { if (!rafOn && st.begun && st.view === 'ar' && !document.hidden) { rafOn = true; requestAnimationFrame(loop); } }
+  function loop(t) {
+    if (st.view !== 'ar' || document.hidden) { rafOn = false; return; }
+    if (t - lastDraw >= 50) {
+      const hd = st.hasOrientation && st.heading != null ? st.heading : st.manualHeading;
+      const hh = here();
+      const key = `${Math.round(hd * 2)}|${Math.round(st.hasOrientation ? st.pitch : 90)}|${hh ? hh.lat.toFixed(5) + hh.lng.toFixed(5) : ''}|${st.range}|${st.guide ? st.guide.idx + ':' + st.guide.arrived : ''}|${innerWidth}x${innerHeight}`;
+      if (key !== lastKey || t - lastFull > 1000) { drawAR(); lastKey = key; lastFull = t; }
+      lastDraw = t;
+    }
     requestAnimationFrame(loop);
   }
   function drawAR() {
@@ -332,6 +401,7 @@
     const p = byId[id], h = here();
     if (!h) { toast('Waiting for your location…'); return; }
     st.guide = { id, path: [h, p], idx: 0, routed: false, arrived: false, started: Date.now() };
+    st.guideCam = false; stopCam(); $('#gCam').textContent = '📷 Off';
     $('#ar').classList.add('guiding'); document.body.classList.add('guiding'); $('#guide').hidden = false;
     $('#gEmoji').textContent = p.emoji; $('#gName').textContent = p.name; $('#gMeta').textContent = 'Finding a walking route…';
     show('ar');
@@ -347,12 +417,13 @@
   function endGuide() {
     st.guide = null; $('#ar').classList.remove('guiding'); document.body.classList.remove('guiding'); $('#guide').hidden = true;
     if (st.routeLine) { st.routeLine.remove(); st.routeLine = null; }
+    st.guideCam = false; startGeo(); if (st.view === 'ar') startCam();
   }
   $('#gEnd').addEventListener('click', endGuide);
   $('#gCam').addEventListener('click', () => {
-    if (st.camStream) { stopCam(); st.wantCam = false; toast('Camera off — just the arrow'); }
-    else { st.wantCam = true; startCam(); }
-    $('#gCam').textContent = st.wantCam ? '📷 Camera' : '📷 Off';
+    if (st.camStream) { stopCam(); st.guideCam = false; toast('Camera off: saves battery while you walk'); }
+    else { st.guideCam = true; st.wantCam = true; st.camPaused = false; startCam(); }
+    $('#gCam').textContent = st.guideCam ? '📷 On' : '📷 Off';
   });
   // advance along the route: snap to the nearest vertex ahead, then aim ~25 m further on
   function guideMove() {
@@ -471,7 +542,7 @@
       openSheet(`<h2>${m.emoji} ${m.title}</h2><p class="tag">${m.when}</p><p>${m.intro}</p>${stepsHTML}
         <p class="fine">Each of you plays on your own phone; finish it to earn the ${m.emoji} badge on the crew board.${m.closes ? ` Closes ${closesLabel(m)}.` : ''}</p>
         <div class="actions"><button class="btn go" id="mStart">Start the quest</button></div>`);
-      $('#mStart').addEventListener('click', () => { s.active = true; s.step = 0; s.walked = 0; s.startedAt = Date.now(); persist(); renderMissions(); openMission(id); });
+      $('#mStart').addEventListener('click', () => { s.active = true; s.step = 0; s.walked = 0; s.startedAt = Date.now(); persist(); renderMissions(); startGeo(); openMission(id); });
       return;
     }
     const step = m.steps[s.step];
@@ -482,7 +553,7 @@
       <div class="box"><p style="margin:0">${step.task}</p>
         ${step.type === 'walk' ? `<div class="walkbar"><span style="width:${Math.min(100, (s.walked / step.metres) * 100)}%"></span></div><small>${Math.round(s.walked)} of ${step.metres} m walked</small>` : ''}
         ${target && step.type === 'place' && d != null ? `<p class="fine" style="margin:8px 0 0">${fmtDist(d)} away · unlocks within ${step.radius} m</p>` : ''}</div>
-      <div class="box challenge"><h3>🎯 Challenge</h3><p style="margin:0">${step.challenge}</p><div class="actions"><button class="btn photo" data-photo="${m.title}: ${step.title}" data-mq="${m.id}">📸 Post the proof</button></div></div>
+      <div class="box challenge"><h3>🎯 Challenge</h3><p style="margin:0">${step.challenge}</p><div class="actions">${photoBtns(`${m.title}: ${step.title}`, m.id, '📷 Post the proof')}</div></div>
       <div class="actions">
         ${target && !(step.type === 'session' && distTo(target) != null && distTo(target) < 300) ? `<button class="btn go" id="mGuide">🧭 Guide me${step.type !== 'place' ? ` to ${target.short}` : ''}</button>` : ''}
         ${target && step.type !== 'session' ? `<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=walking">Google Maps</a>` : ''}
@@ -627,7 +698,7 @@
       <h3 class="sub">📸 From the challenges</h3>
       <div class="photos" id="recapPhotos">${pics.length ? pics.map(([k, v]) => `<button data-ph="${k}" style="${st.photoData[k] ? `background-image:url('${st.photoData[k]}')` : ''}"><span>${esc(v.n)}</span></button>`).join('')
         : `<p class="fine" style="grid-column:1/-1">${crewOn() ? 'No photos yet.' : 'Join a crew to see their photos.'}</p>`}</div>
-      ${crewOn() ? `<div class="actions"><button class="btn photo" data-photo="${esc(m.title)}: memories" data-mq="${m.id}">📸 Add a photo from your gallery</button></div>` : ''}`;
+      ${crewOn() ? `<div class="actions">${photoBtns(`${m.title}: memories`, m.id, '📷 Add a photo')}</div>` : ''}`;
   }
   async function wireRecap(m) {
     wirePhotoButtons();
@@ -652,7 +723,8 @@
     st.view = v;
     $$('.view').forEach((x) => { x.hidden = x.id !== v; });
     $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    if (v === 'ar') { startCam(); maybeLensTips(); } else stopCam();
+    if (v === 'ar') { startCam(); maybeLensTips(); kick(); } else stopCam();
+    if (st.begun) startGeo();
     if (v === 'map') { initMap(); drawRouteOnMap(); drawMates(); renderShareBtn(); }
     if (v === 'list') { renderList(); renderMissions(); }
     if (v === 'passport') { renderPassport(); st.syncNow && st.syncNow(); renderFeed(); pollPhotos(); }
@@ -715,7 +787,7 @@
       <p>${p.blurb}</p>
       <ul class="tips">${p.tips.map((t) => `<li>${t}</li>`).join('')}</ul>
       <div class="box look"><h3>👀 Look for</h3><p style="margin:0">${p.lookFor}</p>
-        <div class="actions"><button class="btn photo" data-photo="${p.short}">📸 Add a photo</button></div>
+        <div class="actions">${photoBtns(p.short, '', '📷 Take a photo')}</div>
         <div class="actions"><button class="btn" id="lookDone" ${r.look ? 'disabled' : ''}>${r.look ? '✓ Found it (+5)' : 'Found it! (+5)'}</button></div></div>
       <div class="box quiz"><h3>🧠 Quick quiz</h3><p style="margin:0">${p.quiz.q}</p>
         <div class="opts">${p.quiz.a.map((a, i) => `<button data-i="${i}" class="${r.quizAns != null ? (i === p.quiz.c ? 'right' : i === r.quizAns ? 'wrong' : '') : ''}" ${r.quizAns != null ? 'disabled' : ''}>${a}</button>`).join('')}</div></div>
@@ -772,6 +844,7 @@
     $('#stamps').innerHTML = P.map((p) => { const r = rec(p.id); return `<button class="stamp${r.stamp ? ' got' : ''}" data-id="${p.id}"><div><span class="em">${p.emoji}</span><br>${p.short}<span class="pts">${r.stamp ? new Date(r.stamp).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : ''}${r.quiz ? ' 🧠' : ''}${r.look ? ' 👀' : ''}</span></div></button>`; }).join('');
     $$('#stamps .stamp').forEach((b) => b.addEventListener('click', () => openPlace(b.dataset.id)));
     $('#demo').checked = !!save.demo;
+    renderPathLine();
     const me = { n: save.who, s: P.filter((p) => rec(p.id).stamp).map((p) => p.id), pts: points(), me: true, q: Object.keys(save.m || {}).filter((k) => save.m[k].done) };
     // merge live board + link-shared scores; one row per name, newest wins
     const byName = {};
@@ -791,7 +864,7 @@
     const n = clean(prompt('Your name for the crew board:', save.who));
     if (n) { save.who = n; persist(); renderPassport(); }
   });
-  $('#demo').addEventListener('change', (e) => { save.demo = e.target.checked; persist(); toast(save.demo ? 'Demo: you\'re standing at Capitol Apartments' : 'Using your real location'); onMove(); });
+  $('#demo').addEventListener('change', (e) => { save.demo = e.target.checked; persist(); toast(save.demo ? 'Demo: you\'re standing in South Brisbane' : 'Using your real location'); onMove(); });
   $('#reset').addEventListener('click', () => { if (confirm('Clear all your stamps on this phone?')) { save.s = {}; persist(); renderPassport(); refreshMapIcons(); } });
   $('#shareProgress').addEventListener('click', async () => {
     const ids = P.filter((p) => rec(p.id).stamp).map((p) => p.id);
@@ -852,7 +925,7 @@
     }
     scheduleSync = () => { clearTimeout(t); t = setTimeout(push, 800); };
     st.syncNow = async () => { await push(); await pull(); };
-    setInterval(() => { if (!document.hidden && st.view === 'passport') pull(); }, 15000);
+    setInterval(() => { if (!document.hidden && st.view === 'passport') pull(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
   })();
 
@@ -928,7 +1001,7 @@
     const cb = st.hunt.claimedBy;
     const pos = d == null ? 50 : Math.max(2, Math.min(98, 100 - (Math.min(d, 1200) / 1200) * 100));
     openSheet(`<h2>🐀 Today's kuril hunt</h2>
-      <p>A kuril, the water rat Kurilpa is named after, is hiding at one of the places in this app near the apartments. It changes every day. Follow the meter; once you're within 150 m it shows up in the <b>Lens</b>. Get within about 50 m and tap it.</p>
+      <p>A kuril, the water rat Kurilpa is named after, is hiding at one of the places in this app around South Bank and the city. It changes every day. Follow the meter; once you're within 150 m it shows up in the <b>Lens</b>. Get within about 50 m and tap it.</p>
       <div class="meter"><i style="left:${pos}%"></i></div><p class="fine" style="margin:0">❄️ cold ←→ hot 🔥 ${d != null ? `· ${huntBand(d)[1]}` : ''}</p>
       <div class="box">${done ? `✅ You found today's kuril (+${save.tr[today()]} pts).` : cb ? `🏆 <b>${esc(clean(cb.n))}</b> found it first, ${ago(cb.t)}. You can still find it for +20.` : '🏁 Nobody has found today\'s kuril yet. First finder gets <b>+50</b>, everyone after gets +20.'}</div>
       <div class="actions"><button class="btn go" id="huntLens">◎ Hunt in the Lens</button></div>`);
@@ -962,12 +1035,12 @@
   $('#shareLoc').addEventListener('click', async () => {
     if (sharing()) { save.shareUntil = 0; persist(); try { await db('DELETE', `loc/${save.dev}`); } catch {} toast('Stopped sharing your location'); }
     else { save.shareUntil = Date.now() + 2 * 3600000; persist(); lastLocPush = 0; locMove(); toast('Sharing with the crew for 2 hours'); emit('📡', 'is sharing their location on the crew map'); }
-    renderShareBtn();
+    renderShareBtn(); startGeo();
   });
   async function locMove() {
     if (!crewOn()) return;
     if (save.shareUntil && !sharing()) { save.shareUntil = 0; persist(); try { await db('DELETE', `loc/${save.dev}`); } catch {} renderShareBtn(); return; }
-    const h = st.pos; if (!sharing() || !h || save.demo || Date.now() - lastLocPush < 20000) return;
+    const h = st.pos; if (!sharing() || !h || save.demo || Date.now() - lastLocPush < 45000) return;
     lastLocPush = Date.now();
     try { await db('PUT', `loc/${save.dev}`, { n: save.who, lat: +h.lat.toFixed(5), lng: +h.lng.toFixed(5), t: Date.now() }); } catch {}
   }
@@ -1031,10 +1104,17 @@
   // ---- 5. photos ----
   st.photoMeta = {}; st.photoData = {};
   let photoCtx = '', photoMq = '';
+  // Two inputs: newer Android shows a gallery-only picker unless the camera is asked for explicitly.
+  function photoBtns(ctx, mq, label) {
+    const a = `data-photo="${esc(ctx)}" data-mq="${esc(mq)}"`;
+    return `<button class="btn photo" ${a} data-src="cam">${label}</button><button class="btn" ${a} data-src="gal">🖼️ From gallery</button>`;
+  }
   function wirePhotoButtons() {
     $$('#sheet [data-photo]').forEach((b) => b.addEventListener('click', () => {
       if (!crewOn()) { toast('Start or join a crew first (Passport → Invite someone)'); return; }
-      photoCtx = b.dataset.photo; photoMq = b.dataset.mq || ''; $('#photoIn').value = ''; $('#photoIn').click();
+      photoCtx = b.dataset.photo; photoMq = b.dataset.mq || '';
+      const input = b.dataset.src === 'gal' ? $('#photoIn') : $('#photoCam');
+      input.value = ''; input.click();
     }));
   }
   async function compress(file) {
@@ -1051,7 +1131,9 @@
     }
     return out.length <= 130000 ? out : null;
   }
-  $('#photoIn').addEventListener('change', async (e) => {
+  $('#photoCam').addEventListener('change', (e) => onPhotoPicked(e));
+  $('#photoIn').addEventListener('change', (e) => onPhotoPicked(e));
+  async function onPhotoPicked(e) {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     toast('Uploading photo…');
     try {
@@ -1066,7 +1148,7 @@
       if (photoMq && $('#recapPhotos')) setTimeout(() => openMission(photoMq), 300);
       pollPhotos();
     } catch { toast('Photo upload failed. Try again with signal'); }
-  });
+  }
   async function pollPhotos() {
     if (!crewOn()) { renderPhotos(); return; }
     try {
@@ -1091,10 +1173,47 @@
   }
 
   // one poller for everything crew-shared
-  function pollAll() { if (document.hidden || !crewOn()) return; pollFeed(); pollMates(); if (st.view === 'passport') pollPhotos(); }
-  setInterval(pollAll, 10000);
+  function pollAll() { if (document.hidden || !crewOn()) return; pollFeed(); if (st.view === 'map' || st.view === 'ar' || Object.keys(st.mates).length) pollMates(); if (st.view === 'passport') pollPhotos(); }
+  setInterval(pollAll, 30000);
   document.addEventListener('visibilitychange', pollAll);
   setTimeout(pollAll, 1500);
+
+  // ---------- pick a path ----------
+  function applyJoin(ok) {
+    const need = confLive() && !save.path;
+    $('#pathBox').hidden = !(ok && need);
+    $('#joinBox').hidden = !ok || need;
+  }
+  $$('.path-btn').forEach((b) => b.addEventListener('click', () => {
+    save.path = b.dataset.path; persist();
+    location.reload(); // rebuild the place and quest lists for this path
+  }));
+  function renderPathLine() {
+    const el = $('#pathLine'); if (!el) return;
+    if (!confLive()) { el.innerHTML = ''; return; }
+    el.innerHTML = PATH === 'conf' ? `Mode: 🎓 ${esc(CONF.name)} · <button class="linkish" id="pathSwitch">switch to just exploring</button>`
+      : `Mode: 🌏 Exploring Brisbane · <button class="linkish" id="pathSwitch">I'm at ${esc(CONF.name)}</button>`;
+    $('#pathSwitch').addEventListener('click', () => { save.path = PATH === 'conf' ? 'visit' : 'conf'; persist(); location.reload(); });
+  }
+
+  // ---------- battery saver ----------
+  $('#saver').checked = !!save.saver;
+  $('#saver').addEventListener('change', (e) => {
+    save.saver = e.target.checked; persist();
+    if (save.saver) { stopCam(); st.wantCam = false; toast('🔋 Battery saver on: tap 📷 in the guide if you want the camera'); }
+    else { st.wantCam = true; if (st.view === 'ar') startCam(); toast('Battery saver off'); }
+    startGeo();
+  });
+  async function checkBattery() {
+    try {
+      if (save.saver || save.saverAsked || !navigator.getBattery) return;
+      const b = await navigator.getBattery();
+      if (b.level <= 0.2 && !b.charging) {
+        save.saver = true; save.saverAsked = true; persist(); $('#saver').checked = true; stopCam(); st.wantCam = false; startGeo();
+        toast('🔋 Battery under 20%: Battery saver switched on (Passport → Settings)');
+      }
+    } catch {}
+  }
 
   // ---------- add to home screen ----------
   const ua = navigator.userAgent;
@@ -1136,11 +1255,11 @@
     const box = $('#install');
     const show = !standalone() && !localStorage.getItem(STORE + ':skipInstall') && (isIOS || isAndroid || deferredPrompt);
     $('#addHome').hidden = standalone() || !(isIOS || isAndroid || deferredPrompt);
-    if (!show) { box.hidden = true; $('#joinBox').hidden = false; $('#welcome').classList.remove('installing'); pointer(false); return; }
+    if (!show) { box.hidden = true; applyJoin(true); $('#welcome').classList.remove('installing'); pointer(false); return; }
     box.innerHTML = installHTML() + `<button class="btn ghost" id="instSkip">${isIOS && !inAppBrowser ? 'Skip — just use it in the browser' : 'Not now'}</button>`;
     box.hidden = false;
     // on iPhone, installing first matters (separate storage), so hold the join form until they skip
-    $('#joinBox').hidden = isIOS && !inAppBrowser && !localStorage.getItem(STORE + ':seen');
+    applyJoin(!(isIOS && !inAppBrowser && !localStorage.getItem(STORE + ':seen')));
     $('#welcome').classList.add('installing');
     pointer(isIOS && !inAppBrowser && !$('#welcome').hidden);
     wireInstall(box);

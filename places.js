@@ -2,7 +2,10 @@
 // cost: 0 = free, 1 = under ~$5 (e.g. 50c ferry), 2 = paid / ticketed.
 // Facts checked late Nov 2026; opening details can change, so tap "More" before you go.
 window.BRIS = {
-  home: { name: 'The Capitol Apartments, 35 Peel St', lat: -27.47281, lng: 153.01578 },
+  home: { name: 'South Brisbane (demo spot)', lat: -27.47281, lng: 153.01578 },
+
+  // Conference extras only show for people who say they're here for it, and only until it ends.
+  conference: { name: 'ASCILITE 2026', ends: '2026-12-02T18:00:00+10:00' },
 
   country: {
     title: 'Whose Country is this?',
@@ -14,10 +17,10 @@ window.BRIS = {
       id: 'goma', name: 'GOMA — Gallery of Modern Art', short: 'GOMA', emoji: '🎨',
       lat: -27.4702, lng: 153.0169, cost: 2, area: 'South Bank', mins: 120, featured: true,
       tag: 'The art gallery Alice talked about',
-      blurb: `Australia's largest gallery of modern and contemporary art — and it turns <b>20 on 2 December 2026</b>. The whole ground floor is <b>Make, Believe, Magic: The Worlds of The Jim Henson Company</b> (ticketed, timed entry, exclusive to Brisbane): original puppets, sets and creatures from the Muppets to Labyrinth. Upstairs is free, including <b>Feeling the Universe</b> and <b>Barbara Heath: Hidden Jewels</b>. Free films screen in the Cinémathèque, too.`,
+      blurb: `Australia's largest gallery of modern and contemporary art — opened in December 2006. Until 18 April 2027 the ground floor is <b>Make, Believe, Magic: The Worlds of The Jim Henson Company</b> (ticketed, timed entry, exclusive to Brisbane): original puppets, sets and creatures from the Muppets to Labyrinth. Upstairs is free, including <b>Feeling the Universe</b> and <b>Barbara Heath: Hidden Jewels</b>. Free films screen in the Cinémathèque, too.`,
       tips: ['Henson show is ticketed: book a timed slot', 'Free exhibitions upstairs', 'Open daily 10am–5pm'],
       lookFor: `Out front by the river: a tiny bronze <b>water rat</b> staring down a huge upturned <b>elephant</b>. That's <i>The World Turns</i> by Māori artist Michael Parekowhai — the kuril is the creature Kurilpa is named for.`,
-      quiz: { q: 'What birthday does GOMA celebrate on 2 December 2026?', a: ['10th', '20th', '50th'], c: 1 },
+      quiz: { q: 'When did GOMA open?', a: ['1988', '2006', '2016'], c: 1 },
       link: 'https://www.qagoma.qld.gov.au/whats-on/exhibitions/'
     },
     {
@@ -94,8 +97,8 @@ window.BRIS = {
       id: 'fish-lane', name: 'Fish Lane street art', short: 'Fish Lane', emoji: '🐟',
       lat: -27.47517, lng: 153.01527, cost: 0, area: 'South Brisbane', mins: 25,
       tag: 'Murals + good food, round the corner from home',
-      blurb: `A laneway of large murals, small bars and restaurants a few minutes' walk from Capitol Apartments. Good for an evening wander or dinner with the crew.`,
-      tips: ['Free to wander', 'Dinner spot', '5 min from the apartments'],
+      blurb: `A laneway of large murals, small bars and restaurants in South Brisbane, a short walk from the Cultural Centre. Good for an evening wander or dinner with the crew.`,
+      tips: ['Free to wander', 'Dinner spot', 'Near South Brisbane station'],
       lookFor: 'Find a fish in the art. Then find the mural you\'d most want in your own office.',
       quiz: { q: 'Fish Lane is best known for…', a: ['A fish market', 'Street art murals', 'A ferry terminal'], c: 1 },
       link: 'https://www.google.com/maps/search/Fish+Lane+South+Brisbane'
@@ -194,7 +197,7 @@ window.BRIS = {
       id: 'kombi', name: 'Coffee Kombi', short: 'Coffee Kombi', emoji: '🚐',
       lat: -27.48023, lng: 153.02489, cost: 1, area: 'River Quay, South Bank', mins: 20,
       tag: 'Coffee from a 1964 Kombi by the river',
-      blurb: `A 1964 Volkswagen Kombi parked under a big fig tree on the Clem Jones Promenade at River Quay, pouring specialty coffee since 2014. It opens at <b>5:30am</b> (weekdays until 11:30am), so it's the earliest good coffee near the apartments. Take it to the river wall and watch the city wake up.`,
+      blurb: `A 1964 Volkswagen Kombi parked under a big fig tree on the Clem Jones Promenade at River Quay, pouring specialty coffee since 2014. It opens at <b>5:30am</b> (weekdays until 11:30am), so it's the earliest good coffee around South Bank. Take it to the river wall and watch the city wake up.`,
       tips: ['Opens 5:30am', 'Weekdays to 11:30am', 'Riverside perch'],
       lookFor: 'Find the fig tree it hides under, then find the best perch on the river wall with the skyline straight ahead.',
       quiz: { q: 'How old is the Coffee Kombi\'s van?', a: ['It\'s a 1964 VW', 'It\'s a 1990s Toyota', 'Brand new replica'], c: 0 },
@@ -211,7 +214,7 @@ window.BRIS = {
       link: 'https://www.google.com/maps/search/Morning+After+57+Vulture+St+West+End'
     },
     {
-      id: 'venue', name: 'ASCILITE 2026 at Rydges South Bank', short: 'ASCILITE', emoji: '🎓',
+      id: 'venue', conf: true, name: 'ASCILITE 2026 at Rydges South Bank', short: 'ASCILITE', emoji: '🎓',
       lat: -27.4782, lng: 153.0186, cost: 2, area: 'South Bank', mins: 480,
       tag: 'The conference: Grey St & Glenelg St',
       blurb: `Rydges South Bank at 9 Glenelg St, opposite the Convention Centre. The keynotes run in the full-conference room and the paper sessions run in Rooms 1–6. Morning tea, lunch and the exhibitors are on the Podium and Level 12.`,
@@ -256,13 +259,15 @@ window.BRIS = {
     {
       id: 'breakfast', title: 'Breakfast Quest', emoji: '🥐', bonus: 30, date: '2026-12-01', closes: '2026-12-01T09:30:00+10:00',
       when: 'Best started 6:15–6:30am (coffee from 5:30, breakfast from 7)',
-      intro: 'Sunrise coffee from a 1964 Kombi on the river, a walk-and-talk through South Brisbane, then West End\'s most famous breakfast. About 3 km on foot: 16 minutes to the Kombi, 22 minutes on to breakfast. Leave by 6:15 to arrive just after Morning After opens at 7. Around $35 each.',
+      whenVisit: 'Any morning: the Kombi opens 5:30am (weekdays), Morning After from 7am',
+      intro: 'Sunrise coffee from a 1964 Kombi on the river, a walk-and-talk through South Brisbane, then West End\'s most famous breakfast. A morning on foot: the Kombi is by the river at River Quay, and breakfast is a 22-minute walk on from there. Around $35 each.',
       steps: [
         { type: 'place', place: 'kombi', radius: 120, title: 'Find the Kombi',
           task: 'Follow the guide to the river. Somewhere under a fig tree is a 1964 VW Kombi pouring coffee. Order two, then find a perch on the river wall.',
           challenge: 'Crew selfie with the Kombi and the skyline in one shot.' },
         { type: 'walk', metres: 400, title: 'Walk & talk',
           task: 'Head for West End (the guide knows the way). On the walk, each of you names one thing you want from ASCILITE today, and one thing you\'ll steal for Aoroa.',
+          taskVisit: 'Head for West End (the guide knows the way). On the walk, each of you names the one thing you most want to do in Brisbane, and one thing you\'d take home if you could.',
           challenge: 'Spot something purple, a jacaranda or a bougainvillea, before this step ticks over.' },
         { type: 'place', place: 'morning-after', radius: 220, title: 'Breakfast!',
           task: 'Corner of Vulture and Cambridge Streets. Get a table, and someone has to order the breakfast carbonara.',
@@ -270,7 +275,7 @@ window.BRIS = {
       ]
     },
     {
-      id: 'conference', title: 'Conference Quest', emoji: '🎓', bonus: 40, date: '2026-12-01', closes: '2026-12-01T17:00:00+10:00',
+      id: 'conference', conf: true, title: 'Conference Quest', emoji: '🎓', bonus: 40, date: '2026-12-01', closes: '2026-12-01T17:00:00+10:00',
       when: 'Today, Tue 1 Dec: keynote 9:15, then 11:25 and 1:50pm',
       intro: 'Three hand-picked sessions for an LMS lead and a programme manager: the leadership keynote, a learning-analytics talk that maps straight onto Learner Insights, and a position paper that rhymes with your own. Each step has a challenge so you leave with something to take back to Aoroa.',
       steps: [
