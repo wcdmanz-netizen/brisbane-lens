@@ -626,9 +626,11 @@
       <div class="recap-names">${who.length ? who.map((n) => `<span>${esc(n)}</span>`).join('') : '<p class="fine" style="margin:0">No one in your crew finished it.</p>'}</div>
       <h3 class="sub">📸 From the challenges</h3>
       <div class="photos" id="recapPhotos">${pics.length ? pics.map(([k, v]) => `<button data-ph="${k}" style="${st.photoData[k] ? `background-image:url('${st.photoData[k]}')` : ''}"><span>${esc(v.n)}</span></button>`).join('')
-        : `<p class="fine" style="grid-column:1/-1">${crewOn() ? 'No photos were posted for this one.' : 'Join a crew to see their photos.'}</p>`}</div>`;
+        : `<p class="fine" style="grid-column:1/-1">${crewOn() ? 'No photos yet.' : 'Join a crew to see their photos.'}</p>`}</div>
+      ${crewOn() ? `<div class="actions"><button class="btn photo" data-photo="${esc(m.title)}: memories" data-mq="${m.id}">📸 Add a photo from your gallery</button></div>` : ''}`;
   }
   async function wireRecap(m) {
+    wirePhotoButtons();
     const bind = () => $$('#recapPhotos [data-ph]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.ph, v = st.photoMeta[k];
       openSheet(`<h2>📸 ${esc(v.x)}</h2>${st.photoData[k] ? `<img class="photo-big" src="${st.photoData[k]}" alt="${esc(v.x)}">` : '<p>Loading…</p>'}<p class="fine">${esc(v.n)} · ${ago(v.t)}</p>
@@ -1061,6 +1063,7 @@
       save.photos = (save.photos || 0) + 1; persist();
       toast(save.photos <= 10 ? '📸 Posted to the crew wall (+5)' : '📸 Posted to the crew wall');
       emit('📸', `posted a photo: ${ctx}`);
+      if (photoMq && $('#recapPhotos')) setTimeout(() => openMission(photoMq), 300);
       pollPhotos();
     } catch { toast('Photo upload failed. Try again with signal'); }
   });
